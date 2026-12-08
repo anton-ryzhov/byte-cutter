@@ -22,10 +22,11 @@ static const char usage[] =
     "Ranges may overlap.\n"
     "\n"
     "CUT syntax (python slice semantics, offsets are decimal or 0x-prefixed hex):\n"
-    "  [start:end]         bytes from start (inclusive) to end (exclusive)\n"
-    "  [start:]            bytes from start to the end of input\n"
-    "  [:end]              bytes from the beginning up to end\n"
-    "  [start:][:length]   length bytes beginning at start\n"
+    "  start:end           bytes from start (inclusive) to end (exclusive)\n"
+    "  start:              bytes from start to the end of input\n"
+    "  :end                bytes from the beginning up to end\n"
+    "  start:,:length      length bytes beginning at start\n"
+    "Slices are chained with commas, each one applies to the result of the previous one.\n"
     "\n"
     "Options:\n"
     "  -i, --input FILE    read from FILE instead of standard input\n"
@@ -33,9 +34,9 @@ static const char usage[] =
     "  --                  treat all following arguments as cuts and file names\n"
     "\n"
     "Examples:\n"
-    "  cat input | byte-cutter '[:0x10]' header.bin '[0x10:]' body.bin\n"
-    "  cat input | byte-cutter '[100:][:50]' part.bin '[:4]' > magic.bin\n"
-    "  byte-cutter -i input '[:4]' > magic.bin\n";
+    "  cat input | byte-cutter :0x10 header.bin 0x10: body.bin\n"
+    "  cat input | byte-cutter 100:,:50 part.bin :4 > magic.bin\n"
+    "  byte-cutter -i input :4 > magic.bin\n";
 
 typedef struct {
     uint64_t start;
@@ -124,11 +125,7 @@ static bool parse_range(const char *text, Range *range)
 {
     range->start = 0;
     range->end = UNBOUNDED;
-    if (*text != '[') {
-        return false;
-    }
-    while (*text == '[') {
-        text++;
+    for (;;) {
         bool has_first = false;
         bool has_second = false;
         uint64_t first = 0;
@@ -143,13 +140,15 @@ static bool parse_range(const char *text, Range *range)
         if (!parse_optional_number(&text, &has_second, &second)) {
             return false;
         }
-        if (*text != ']') {
+        apply_slice(range, has_first ? first : 0, has_second, second);
+        if (*text == '\0') {
+            return true;
+        }
+        if (*text != ',') {
             return false;
         }
         text++;
-        apply_slice(range, has_first ? first : 0, has_second, second);
     }
-    return *text == '\0';
 }
 
 static const char *output_name(const Output *output)
